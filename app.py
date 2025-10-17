@@ -138,7 +138,7 @@ def main():
                     st.subheader("📊 Confidence Scores")
                     for i, (class_name, score) in enumerate(zip(CLASS_NAMES, predictions[0])):
                         st.write(f"**{class_name}**: {score:.2%}")
-                        st.progress(score)
+                        st.progress(float(score))
                 
                 except Exception as e:
                     st.error(f"❌ Error during prediction: {str(e)}")

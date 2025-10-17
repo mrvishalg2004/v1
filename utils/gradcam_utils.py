@@ -79,6 +79,9 @@ def compute_gradcam(image, grad_model, class_index):
         # Multiply each channel in the feature map array by "how important this channel is"
         heatmap = tf.reduce_sum(tf.multiply(pooled_grads, conv_outputs), axis=-1)
         
+        # Convert to numpy array
+        heatmap = heatmap.numpy()
+        
         # Normalize the heatmap
         heatmap = np.maximum(heatmap, 0)  # ReLU operation
         
@@ -87,7 +90,7 @@ def compute_gradcam(image, grad_model, class_index):
         if max_heat != 0:
             heatmap /= max_heat
         
-        return heatmap.numpy()
+        return heatmap
         
     except Exception as e:
         raise Exception(f"Failed to compute Grad-CAM: {str(e)}")
