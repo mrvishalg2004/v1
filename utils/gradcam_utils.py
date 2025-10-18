@@ -50,6 +50,7 @@ def create_grad_model(base_model, target_layer_name="Conv_1"):
 def compute_gradcam(image, grad_model, class_index):
     """
     Compute Grad-CAM heatmap for a given image and class.
+    Matches the original Colab implementation.
     
     Args:
         image (numpy.ndarray): Preprocessed input image
@@ -60,47 +61,33 @@ def compute_gradcam(image, grad_model, class_index):
         numpy.ndarray: Grad-CAM heatmap
     """
     try:
-        # Convert image to tensor if needed
-        image_tensor = tf.convert_to_tensor(image)
-        
         with tf.GradientTape() as tape:
             # Get the activations of the last conv layer and the predictions
-            outputs = grad_model(image_tensor)
+            outputs = grad_model(image)
             
-            # Handle different output formats
+            # Handle both list and tuple outputs
             if isinstance(outputs, (list, tuple)):
                 conv_outputs = outputs[0]
                 predictions = outputs[1]
             else:
-                raise Exception("Unexpected model output format")
+                conv_outputs, predictions = outputs
             
-            # Get the score for the predicted class
-            loss = predictions[:, class_index]
-        
+            # If predictions is a list, get the actual tensor
+            if isinstance(predictions, list):
+                predictions = predictions[-1]  # Get the last (final) prediction tensor
+                
+            loss = predictions[:, class_index]  # Focus on the predicted class
+
         # Compute gradients of the target class w.r.t. feature maps
         grads = tape.gradient(loss, conv_outputs)
-        
-        # Check if gradients were computed
-        if grads is None:
-            raise Exception("Gradients could not be computed. Check model configuration.")
-        
-        # Pool the gradients across the spatial dimensions
         pooled_grads = tf.reduce_mean(grads, axis=(0, 1, 2))
-        
-        # Get the activations of the last conv layer (remove batch dimension)
+
+        # Multiply feature maps by importance weights
         conv_outputs = conv_outputs[0]
-        
-        # Multiply each channel in the feature map array by its importance weight
-        heatmap = conv_outputs @ pooled_grads[..., tf.newaxis]
-        heatmap = tf.squeeze(heatmap)
-        
-        # Convert to numpy array
-        heatmap = heatmap.numpy()
-        
-        # Apply ReLU to the heatmap
-        heatmap = np.maximum(heatmap, 0)
-        
+        heatmap = tf.reduce_sum(tf.multiply(pooled_grads, conv_outputs), axis=-1)
+
         # Normalize the heatmap
+        heatmap = np.maximum(heatmap, 0)
         max_heat = np.max(heatmap)
         if max_heat != 0:
             heatmap /= max_heat
