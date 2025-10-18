@@ -56,6 +56,11 @@ if 'model' not in st.session_state:
     st.session_state.model = None
     st.session_state.grad_model = None
     st.session_state.model_loaded = False
+    st.session_state.processed_image = None
+    st.session_state.predicted_class_idx = None
+    st.session_state.predicted_class = None
+    st.session_state.predictions = None
+    st.session_state.uploaded_image = None
 
 # Class names for skin diseases
 CLASS_NAMES = ["Psoriasis", "Lichen Planus", "Pityriasis Rubra Pilaris", "Pityriasis Rosea"]
@@ -108,6 +113,9 @@ def main():
         # Display uploaded image
         image = Image.open(uploaded_file)
         
+        # Store image in session state
+        st.session_state.uploaded_image = image
+        
         col1, col2 = st.columns(2)
         
         with col1:
@@ -127,6 +135,12 @@ def main():
                     predicted_class_idx = np.argmax(predictions)
                     predicted_class = CLASS_NAMES[predicted_class_idx]
                     confidence = predictions[0][predicted_class_idx]
+                    
+                    # Store in session state for Grad-CAM
+                    st.session_state.processed_image = processed_image
+                    st.session_state.predicted_class_idx = predicted_class_idx
+                    st.session_state.predicted_class = predicted_class
+                    st.session_state.predictions = predictions
                     
                     # Display prediction results
                     st.markdown(f'<div class="result-card">', unsafe_allow_html=True)
@@ -151,61 +165,65 @@ def main():
         if st.button("Generate Grad-CAM Analysis", type="primary"):
             with st.spinner("Generating Grad-CAM heatmap..."):
                 try:
-                    # Compute Grad-CAM
-                    heatmap = compute_gradcam(
-                        processed_image, 
-                        st.session_state.grad_model, 
-                        predicted_class_idx
-                    )
-                    
-                    # Create visualizations
-                    col1, col2 = st.columns(2)
-                    
-                    with col1:
-                        st.subheader("📸 Original vs Grad-CAM")
-                        # Convert PIL to cv2 format for overlay
-                        img_array = np.array(image)
-                        overlay_img = overlay_heatmap(img_array, heatmap)
-                        
-                        fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 5))
-                        ax1.imshow(image)
-                        ax1.set_title("Original Image")
-                        ax1.axis('off')
-                        
-                        ax2.imshow(overlay_img)
-                        ax2.set_title(f"Grad-CAM: {predicted_class}")
-                        ax2.axis('off')
-                        
-                        st.pyplot(fig)
-                        plt.close()
-                    
-                    with col2:
-                        st.subheader("🌡️ Intensity Analysis")
-                        
-                        # Interpret heatmap intensity
-                        intensity_stats = interpret_heatmap(heatmap)
-                        
-                        st.write("**Activation Level Breakdown:**")
-                        st.write(f"🔵 Low Activation: {intensity_stats['low_count']:,} pixels")
-                        st.write(f"🟡 Medium Activation: {intensity_stats['medium_count']:,} pixels")
-                        st.write(f"🔴 High Activation: {intensity_stats['high_count']:,} pixels")
-                        
-                        # Create intensity plot
-                        intensity_fig = create_intensity_plot(heatmap)
-                        st.pyplot(intensity_fig)
-                        plt.close()
-                    
-                    # Additional Analysis
-                    st.subheader("📋 Analysis Summary")
-                    total_pixels = intensity_stats['low_count'] + intensity_stats['medium_count'] + intensity_stats['high_count']
-                    high_activation_ratio = intensity_stats['high_count'] / total_pixels * 100
-                    
-                    if high_activation_ratio > 15:
-                        st.info("🔍 **High Focus Areas Detected**: The model shows strong attention to specific regions, indicating confident feature detection.")
-                    elif high_activation_ratio > 5:
-                        st.info("🔍 **Moderate Focus**: The model shows moderate attention across the image.")
+                    # Check if we have the necessary data
+                    if st.session_state.processed_image is None or st.session_state.predicted_class_idx is None:
+                        st.error("❌ Please upload and analyze an image first before generating Grad-CAM.")
                     else:
-                        st.warning("🔍 **Diffuse Attention**: The model's attention is spread across the image. Consider uploading a clearer image.")
+                        # Compute Grad-CAM
+                        heatmap = compute_gradcam(
+                            st.session_state.processed_image, 
+                            st.session_state.grad_model, 
+                            st.session_state.predicted_class_idx
+                        )
+                        
+                        # Create visualizations
+                        col1, col2 = st.columns(2)
+                        
+                        with col1:
+                            st.subheader("📸 Original vs Grad-CAM")
+                            # Convert PIL to cv2 format for overlay
+                            img_array = np.array(st.session_state.uploaded_image)
+                            overlay_img = overlay_heatmap(img_array, heatmap)
+                            
+                            fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 5))
+                            ax1.imshow(st.session_state.uploaded_image)
+                            ax1.set_title("Original Image")
+                            ax1.axis('off')
+                            
+                            ax2.imshow(overlay_img)
+                            ax2.set_title(f"Grad-CAM: {st.session_state.predicted_class}")
+                            ax2.axis('off')
+                            
+                            st.pyplot(fig)
+                            plt.close()
+                        
+                        with col2:
+                            st.subheader("🌡️ Intensity Analysis")
+                            
+                            # Interpret heatmap intensity
+                            intensity_stats = interpret_heatmap(heatmap)
+                            
+                            st.write("**Activation Level Breakdown:**")
+                            st.write(f"🔵 Low Activation: {intensity_stats['low_count']:,} pixels")
+                            st.write(f"🟡 Medium Activation: {intensity_stats['medium_count']:,} pixels")
+                            st.write(f"🔴 High Activation: {intensity_stats['high_count']:,} pixels")
+                            
+                            # Create intensity plot
+                            intensity_fig = create_intensity_plot(heatmap)
+                            st.pyplot(intensity_fig)
+                            plt.close()
+                        
+                        # Additional Analysis
+                        st.subheader("📋 Analysis Summary")
+                        total_pixels = intensity_stats['low_count'] + intensity_stats['medium_count'] + intensity_stats['high_count']
+                        high_activation_ratio = intensity_stats['high_count'] / total_pixels * 100
+                        
+                        if high_activation_ratio > 15:
+                            st.info("🔍 **High Focus Areas Detected**: The model shows strong attention to specific regions, indicating confident feature detection.")
+                        elif high_activation_ratio > 5:
+                            st.info("🔍 **Moderate Focus**: The model shows moderate attention across the image.")
+                        else:
+                            st.warning("🔍 **Diffuse Attention**: The model's attention is spread across the image. Consider uploading a clearer image.")
                         
                 except Exception as e:
                     st.error(f"❌ Error generating Grad-CAM: {str(e)}")
